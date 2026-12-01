@@ -46,6 +46,18 @@ WAIFU_COMMAND_PATTERN = re.compile(
 DAILY_CHALLENGE_COMMAND_PATTERN = re.compile(
     r"^\s*[/／]\s*每日天尊挑战\s*$",
 )
+QUERY_COMMAND_PATTERN = re.compile(
+    r"^\s*[/／]\s*query(?:\s+(?P<question>.*))?$",
+    re.I | re.S,
+)
+
+
+def parse_query_command(text: str) -> tuple[bool, str]:
+    """解析 /query：返回（是否命令, 问题文本）；问题可以为空，由插件提示用法。"""
+    match = QUERY_COMMAND_PATTERN.match((text or "").strip())
+    if not match:
+        return False, ""
+    return True, (match.group("question") or "").strip()
 
 
 def is_known_command(text: str) -> bool:
@@ -59,6 +71,7 @@ def is_known_command(text: str) -> bool:
         or HELP_COMMAND_PATTERN.match(stripped)
         or WAIFU_COMMAND_PATTERN.match(stripped)
         or DAILY_CHALLENGE_COMMAND_PATTERN.match(stripped)
+        or QUERY_COMMAND_PATTERN.match(stripped)
         or stripped.startswith("上下文清理")
     )
 

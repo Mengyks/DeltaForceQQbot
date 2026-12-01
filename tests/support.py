@@ -55,6 +55,7 @@ def make_settings(**overrides: Any) -> Settings:
 def make_chat_settings(tmp_path: Path, **overrides: Any) -> Settings:
     """聊天测试用的确定性配置（不读真实 .env 的聊天项）。"""
     base: dict[str, Any] = {
+        "llm_enabled": True,
         "chat_enabled": True,
         "chat_groups": "30000",
         "chat_aliases": "",

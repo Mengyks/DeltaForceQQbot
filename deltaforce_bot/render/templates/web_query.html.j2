@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    position: relative;
+    width: 1000px;
+    height: 1300px;
+    overflow: hidden;
+    background: #0a0c10;
+    color: #ece8df;
+    font-family: "Arial", "Helvetica", "Liberation Sans", "AR PL UMing CN", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", "Songti SC", serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .bg {
+    position: absolute;
+    inset: 0;
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+  }
+  .bg.no-image {
+    background:
+      radial-gradient(900px 600px at 72% 6%, rgba(70, 92, 130, .52), transparent 64%),
+      linear-gradient(160deg, #141a24, #0a0c11 72%);
+  }
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(4, 6, 10, .10) 0%, rgba(4, 6, 10, .04) 38%, rgba(4, 6, 10, .30) 100%);
+  }
+  .page {
+    position: relative;
+    width: 1000px;
+    height: 1300px;
+    padding: 46px 56px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .title-box {
+    padding: 24px 30px 22px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .08);
+    border-left: 5px solid #c9a45c;
+    background: rgba(8, 10, 14, .55);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .48);
+  }
+  .eyebrow {
+    font-family: "Arial", "Helvetica", "Liberation Sans", sans-serif;
+    font-size: 12px;
+    line-height: 1;
+    letter-spacing: 3.5px;
+    font-weight: 700;
+    color: #d8b46b;
+  }
+  h1 {
+    margin: 10px 0 0;
+    font-size: 34px;
+    line-height: 1.32;
+    font-weight: 700;
+    letter-spacing: .5px;
+    color: #f6f1e7;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, .65);
+  }
+  .meta {
+    margin-top: 10px;
+    font-family: "Arial", "Helvetica", "Liberation Sans", "AR PL UMing CN", "SimSun", serif;
+    font-size: 12px;
+    letter-spacing: .4px;
+    color: #b8b1a4;
+  }
+  .summary-card {
+    position: relative;
+    padding: 24px 32px 26px;
+    border-radius: 28px;
+    background: linear-gradient(135deg, rgba(33, 35, 42, .64), rgba(14, 16, 21, .60));
+    border: 1px solid rgba(216, 180, 107, .30);
+    box-shadow:
+      0 26px 60px rgba(0, 0, 0, .55),
+      inset 0 1px 0 rgba(255, 255, 255, .08),
+      inset 0 -1px 0 rgba(0, 0, 0, .42);
+  }
+  .summary-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: #d8b46b;
+  }
+  .summary-label::before {
+    content: "";
+    width: 4px;
+    height: 16px;
+    border-radius: 2px;
+    background: #d8b46b;
+  }
+  .summary-text {
+    margin: 12px 0 0;
+    font-size: 21px;
+    line-height: 1.72;
+    font-weight: 600;
+    color: #f2eee5;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, .55);
+    text-align: justify;
+    text-justify: inter-ideograph;
+  }
+  .body-card {
+    flex: 0 0 auto;
+    min-height: 0;
+    max-height: 900px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 26px 34px 22px;
+    border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, .07);
+    background: rgba(9, 11, 16, .62);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, .45);
+  }
+  .body-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    line-height: 1;
+    letter-spacing: 3px;
+    font-weight: 700;
+    color: #cbbd9d;
+  }
+  .body-head::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(216, 180, 107, .45), transparent);
+  }
+  .body-text {
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: hidden;
+    margin-top: 16px;
+  }
+  .body-text p {
+    margin: 0 0 12px;
+    font-size: 17px;
+    line-height: 1.92;
+    letter-spacing: .2px;
+    text-align: justify;
+    text-justify: inter-ideograph;
+    text-indent: 2em;
+    color: #e9e4d9;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .60);
+  }
+  .body-text p:last-child { margin-bottom: 0; }
+  .body-text p.bullet {
+    position: relative;
+    padding-left: 1.5em;
+    text-indent: 0;
+  }
+  .body-text p.bullet::before {
+    content: "·";
+    position: absolute;
+    left: .45em;
+    font-weight: 700;
+    color: #d8b46b;
+  }
+  .figure {
+    margin: 0 0 14px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, .08);
+    background: rgba(255, 255, 255, .03);
+  }
+  .figure img {
+    display: block;
+    width: 100%;
+    max-height: 360px;
+    object-fit: cover;
+  }
+  .figure figcaption {
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #b8b1a4;
+    background: rgba(255, 255, 255, .04);
+  }
+  .sources {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, .08);
+  }
+  .sources-title {
+    margin-bottom: 6px;
+    font-size: 12px;
+    line-height: 1;
+    letter-spacing: 2px;
+    font-weight: 700;
+    color: #cbbd9d;
+  }
+  .source {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: #b9b2a5;
+  }
+  .source-index {
+    min-width: 14px;
+    font-family: "Arial", "Helvetica", "Liberation Sans", sans-serif;
+    font-weight: 700;
+    color: #d8b46b;
+  }
+  .source-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .source-site {
+    margin-left: auto;
+    font-family: "Arial", "Helvetica", "Liberation Sans", sans-serif;
+    font-size: 10.5px;
+    white-space: nowrap;
+    color: #8f887b;
+  }
+  footer {
+    margin-top: auto;
+    text-align: center;
+    font-size: 11.5px;
+    line-height: 1.4;
+    letter-spacing: .6px;
+    color: #e6e0d5;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, .85);
+  }
+</style>
+</head>
+<body>
+<div class="bg{% if not background_url %} no-image{% endif %}"{% if background_url %} style="background-image: url('{{ background_url }}')"{% endif %}></div>
+<div class="shade"></div>
+<main class="page">
+  <header class="title-box">
+    <div class="eyebrow">AI SEARCH · 联网搜索</div>
+    <h1>{{ title }}</h1>
+    <div class="meta">{{ generated_at }}{% if sources %} · {{ sources | length }} 个来源{% endif %}</div>
+  </header>
+
+  <section class="summary-card">
+    <div class="summary-label">摘要</div>
+    <p class="summary-text">{{ summary }}</p>
+  </section>
+
+  <section class="body-card">
+    <div class="body-head">正文内容</div>
+    {% if image_url %}
+    <figure class="figure">
+      <img src="{{ image_url }}" alt="{{ image_caption or '配图' }}">
+      {% if image_caption %}<figcaption>{{ image_caption }}</figcaption>{% endif %}
+    </figure>
+    {% endif %}
+    <div class="body-text">
+      {% for paragraph in paragraphs %}
+      <p{% if paragraph.bullet %} class="bullet"{% endif %}>{{ paragraph.text }}</p>
+      {% endfor %}
+    </div>
+    {% if sources %}
+    <div class="sources">
+      <div class="sources-title">参考来源</div>
+      {% for source in sources %}
+      <div class="source">
+        <span class="source-index">{{ loop.index }}</span>
+        <span class="source-title">{{ source.title }}</span>
+        {% if source.site %}<span class="source-site">{{ source.site }}</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <footer>{{ footer }}</footer>
+</main>
+</body>
+</html>

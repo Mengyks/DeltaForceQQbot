@@ -37,6 +37,7 @@ from deltaforce_bot.services.text import (
     DAILY_PASSWORD_COMMAND_PATTERN,
     HELP_COMMAND_PATTERN,
     LIVE_COMMAND_PATTERN,
+    QUERY_COMMAND_PATTERN,
     WAIFU_COMMAND_PATTERN,
 )
 
@@ -63,6 +64,7 @@ def _is_command(text: str) -> bool:
         or HELP_COMMAND_PATTERN.match(stripped)
         or WAIFU_COMMAND_PATTERN.match(stripped)
         or DAILY_CHALLENGE_COMMAND_PATTERN.match(stripped)
+        or QUERY_COMMAND_PATTERN.match(stripped)
         or stripped.startswith("上下文清理")
         or CONTEXT_COMMAND_PATTERN.match(stripped)
     )

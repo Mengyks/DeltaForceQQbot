@@ -176,3 +176,124 @@ async def test_tool_call_response_and_tools_payload(tmp_path) -> None:
         assert captured[0]["tool_choice"] == "auto"
     finally:
         await http.aclose()
+
+
+async def test_server_tool_response_parses_annotations_without_tool_choice(tmp_path) -> None:
+    captured: list[dict] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "model": "query-model",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "正文内容",
+                            "reasoning_content": "内部思考",
+                            "annotations": [
+                                {
+                                    "type": "url_citation",
+                                    "url_citation": {
+                                        "url": "https://example.com/a",
+                                        "title": "示例来源",
+                                        "start_index": 0,
+                                        "end_index": 4,
+                                    },
+                                }
+                            ],
+                            "server_tool_calls": [
+                                {
+                                    "index": 0,
+                                    "calls": [
+                                        {
+                                            "type": "deepseek_web_search",
+                                            "kind": "search",
+                                            "status": "completed",
+                                            "sources": [
+                                                {
+                                                    "url": "https://example.com/a",
+                                                    "title": "示例来源",
+                                                    "site_name": "Example",
+                                                }
+                                            ],
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 100,
+                    "completion_tokens": 20,
+                    "server_tool_use": {"tool_search": 1},
+                },
+            },
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        client = LLMClient(
+            make_chat_settings(tmp_path),
+            http=http,
+            retry_delay=0,
+            timeout=10,
+            max_tokens=500,
+            model="query-model",
+        )
+        result = await client.chat(
+            [{"role": "user", "content": "查一下"}],
+            tools=[{"type": "deepseek_web_search"}],
+            tool_choice=None,
+            allow_reasoning_fallback=False,
+        )
+
+        assert captured[0]["model"] == "query-model"
+        assert captured[0]["max_tokens"] == 500
+        assert captured[0]["tools"] == [{"type": "deepseek_web_search"}]
+        assert "tool_choice" not in captured[0]
+        assert result.text == "正文内容"
+        assert result.reasoning_content == "内部思考"
+        assert len(result.annotations) == 1
+        assert result.annotations[0]["url_citation"]["url"] == "https://example.com/a"
+        assert result.server_tool_calls[0]["calls"][0]["sources"][0]["site_name"] == "Example"
+        assert result.prompt_tokens == 100
+        assert result.completion_tokens == 20
+    finally:
+        await http.aclose()
+
+
+async def test_reasoning_fallback_can_be_disabled(tmp_path) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "reasoning_content": "只有思考内容",
+                        }
+                    }
+                ],
+            },
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    try:
+        client = LLMClient(make_chat_settings(tmp_path), http=http, retry_delay=0)
+        fallback = await client.chat([{"role": "user", "content": "hi"}])
+        assert fallback.text == "只有思考内容"
+
+        with pytest.raises(LLMError):
+            await client.chat(
+                [{"role": "user", "content": "hi"}],
+                allow_reasoning_fallback=False,
+            )
+    finally:
+        await http.aclose()

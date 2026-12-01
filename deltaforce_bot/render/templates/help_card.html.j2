@@ -83,90 +83,128 @@
   }
   .panel {
     margin-top: auto;
-    padding: 20px 22px 16px;
+    padding: 18px 20px 14px;
     border-radius: 24px;
     background: rgba(255, 255, 255, .93);
     border: 1px solid rgba(255, 255, 255, .98);
     box-shadow: 0 16px 36px rgba(30, 25, 40, .14);
     backdrop-filter: blur(12px);
   }
-  .grid {
+  .module { margin-bottom: 8px; }
+  .module:last-of-type { margin-bottom: 0; }
+  .module-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 2px 6px;
+  }
+  .module-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    line-height: 1;
+    font-weight: 900;
+    letter-spacing: 2px;
+    color: var(--module-accent);
+    white-space: nowrap;
+  }
+  .module-title::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--module-accent);
+  }
+  .module-note {
+    font-size: 11px;
+    line-height: 1;
+    letter-spacing: .2px;
+    color: #8a929e;
+    white-space: nowrap;
+  }
+  .module-line {
+    flex: 1;
+    height: 1px;
+  }
+  .module-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
   }
   .feature {
     background: rgba(250, 250, 252, .94);
     border: 1px solid #ececf2;
     border-left: 5px solid #7a8794;
-    border-radius: 14px;
-    padding: 12px 14px 12px;
-    min-height: 136px;
+    border-radius: 12px;
+    padding: 10px 12px 11px;
+    min-height: 150px;
   }
-  .feature.wide {
-    grid-column: span 2;
+  .feature.solo {
+    grid-column: span 3;
     display: flex;
     align-items: center;
     gap: 18px;
-    min-height: 104px;
+    min-height: 92px;
   }
-  .feature.wide .feature-head { margin-bottom: 0; flex: 0 0 auto; }
-  .feature.wide .cmd { margin-top: 0; }
-  .feature.wide .example { margin-top: 0; }
-  .feature.wide .note { margin-top: 0; margin-left: auto; text-align: right; }
+  .feature.solo .feature-head { margin-bottom: 0; flex: 0 0 auto; }
+  .feature.solo .cmd { margin-top: 0; }
+  .feature.solo .example { margin-top: 0; }
+  .feature.solo .note { margin-top: 0; margin-left: auto; text-align: right; max-width: 360px; }
   .feature-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     margin-bottom: 4px;
   }
   .feature-title {
-    font-size: 21px;
+    font-size: 18px;
     line-height: 1.2;
     font-weight: 800;
-    letter-spacing: .5px;
+    letter-spacing: .4px;
   }
   .badge {
-    font-size: 11px;
+    font-size: 10px;
     line-height: 1;
     font-weight: 700;
-    letter-spacing: .6px;
+    letter-spacing: .5px;
     color: #707786;
     background: #f0f1f5;
     border-radius: 999px;
-    padding: 3px 8px;
+    padding: 3px 7px;
+    white-space: nowrap;
   }
   .cmd {
-    margin-top: 6px;
-    padding: 3px 7px;
+    margin-top: 5px;
+    padding: 3px 6px;
     border-radius: 6px;
     background: #f3f4f8;
     font-family: "Consolas", "Cascadia Mono", "DejaVu Sans Mono", monospace;
-    font-size: 15px;
-    line-height: 1.35;
+    font-size: 13px;
+    line-height: 1.3;
     font-weight: 700;
     color: #2b2f38;
     word-break: break-all;
   }
   .example {
-    margin-top: 4px;
-    font-size: 13px;
-    line-height: 1.35;
+    margin-top: 3px;
+    font-size: 11.5px;
+    line-height: 1.3;
     color: #7b8290;
     word-break: break-all;
   }
   .note {
-    margin-top: 5px;
-    font-size: 12.5px;
-    line-height: 1.35;
+    margin-top: 4px;
+    font-size: 11.5px;
+    line-height: 1.3;
     color: #9299a4;
   }
   footer {
-    margin-top: 12px;
-    padding-top: 9px;
+    margin-top: 10px;
+    padding-top: 8px;
     border-top: 1px solid #eceef3;
     text-align: center;
-    font-size: 12.5px;
+    font-size: 12px;
     letter-spacing: .4px;
     color: #8a929e;
   }
@@ -178,7 +216,7 @@
 <div class="page">
   <header>
     <div class="title-box">
-      <div class="eyebrow">HELP / COMMANDS</div>
+      <div class="eyebrow">HELP / MODULES</div>
       <h1>{{ title }}</h1>
       <div class="subtitle">{{ subtitle }}</div>
     </div>
@@ -186,25 +224,34 @@
   </header>
 
   <main class="panel">
-    <div class="grid">
-      {% for section in sections %}
-      <section class="feature{% if loop.last and (sections | length) % 2 == 1 %} wide{% endif %}" style="border-left-color: {{ section.accent }}{% if section.badge == '娱乐' %}; background: linear-gradient(90deg, {{ section.accent }}14, rgba(250, 250, 252, .94) 42%){% endif %}">
-        <div class="feature-head">
-          <span class="feature-title">{{ section.title }}</span>
-          <span class="badge">{{ section.badge }}</span>
-        </div>
-        {% for command in section.commands %}
-        <div class="cmd">{{ command.command }}</div>
-        {% if command.example %}
-        <div class="example">示例：{{ command.example }}</div>
-        {% endif %}
+    {% for module in modules %}
+    <section class="module" style="--module-accent: {{ module.accent }}">
+      <div class="module-head">
+        <span class="module-title">{{ module.title }}</span>
+        {% if module.note %}<span class="module-note">{{ module.note }}</span>{% endif %}
+        <span class="module-line" style="background: linear-gradient(90deg, {{ module.accent }}55, transparent)"></span>
+      </div>
+      <div class="module-grid">
+        {% for section in module.sections %}
+        <section class="feature{% if module.sections | length == 1 %} solo{% endif %}" style="border-left-color: {{ module.accent }}{% if module.key == 'fun' %}; background: linear-gradient(90deg, {{ module.accent }}14, rgba(250, 250, 252, .94) 42%){% endif %}">
+          <div class="feature-head">
+            <span class="feature-title">{{ section.title }}</span>
+            <span class="badge">{{ section.badge }}</span>
+          </div>
+          {% for command in section.commands %}
+          <div class="cmd">{{ command.command }}</div>
+          {% if command.example %}
+          <div class="example">示例：{{ command.example }}</div>
+          {% endif %}
+          {% endfor %}
+          {% if section.note %}
+          <div class="note">{{ section.note }}</div>
+          {% endif %}
+        </section>
         {% endfor %}
-        {% if section.note %}
-        <div class="note">{{ section.note }}</div>
-        {% endif %}
-      </section>
-      {% endfor %}
-    </div>
+      </div>
+    </section>
+    {% endfor %}
     <footer>{{ footer }}</footer>
   </main>
 </div>

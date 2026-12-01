@@ -155,6 +155,8 @@ class ChatService:
         return bool(self._client and self._client.available and self._memory)
 
     def is_chat_group(self, group_id: int) -> bool:
+        if not getattr(self._settings, "llm_enabled", True):
+            return False
         if not getattr(self._settings, "chat_enabled", False):
             return False
         groups = getattr(self._settings, "chat_group_set", set())

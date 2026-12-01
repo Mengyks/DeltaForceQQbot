@@ -45,7 +45,26 @@ class Settings(BaseSettings):
     # 天尊模块：每日天尊挑战；为空沿用 FUN_GROUPS
     challenge_groups: str = ""
 
-    # 群聊机器人（v2）
+    # 大模型模块（LLM）：总开关 + 聊天/搜索两个子模块
+    # 总开关关闭时，聊天与搜索都不可用；子模块还各自受白名单限制。
+    llm_enabled: bool = False
+    query_enabled: bool = False  # 搜索子模块（/query）
+    query_groups: str = ""  # 搜索模块群白名单；为空=关闭
+    query_timeout: float = 180.0  # 单次联网搜索+总结的总超时（秒）
+    query_plan_timeout: float = 12.0  # 确认消息前的“计划”小调用超时
+    query_plan_max_tokens: int = 120  # 计划小调用的输出上限
+    query_max_answer_tokens: int = 2000  # 搜索总结的输出上限
+    query_max_question_chars: int = 300  # 用户问题长度上限
+    query_user_limit: int = 2  # 每个用户每小时最多查询次数
+    query_user_window: int = 3600  # 用户额度窗口（秒）
+    query_daily_limit: int = 40  # 全机器人每日查询上限
+    query_image_max_kb: int = 350  # 卡片压缩目标
+    query_max_sources: int = 5  # 卡片上最多展示几个来源
+    query_background_dir: Path = (
+        PROJECT_ROOT / "assets" / "items" / "backgrounds" / "query背景图集"
+    )
+
+    # 群聊机器人（v2）：大模型模块下的聊天子模块
     chat_enabled: bool = False
     chat_groups: str = ""  # 群聊模块；同时作为工具模块的回退；为空=关闭
     chat_aliases: str = ""  # 群里叫它的名字，逗号分隔
@@ -210,6 +229,13 @@ class Settings(BaseSettings):
         return self._parse_ints(self.chat_groups)
 
     @property
+    def query_group_set(self) -> set[int]:
+        """搜索子模块（/query）：总开关或子开关关闭时为空。"""
+        if not (self.llm_enabled and self.query_enabled):
+            return set()
+        return self._parse_ints(self.query_groups)
+
+    @property
     def utility_group_set(self) -> set[int]:
         """工具模块：卡战备、每日密码、制造利润；为空时沿用 CHAT_GROUPS。"""
         return self._parse_ints(self.utility_groups) or self.chat_group_set
@@ -222,6 +248,7 @@ class Settings(BaseSettings):
             "fun": self.fun_group_set,
             "challenge": self.challenge_group_set,
             "chat": self.chat_group_set,
+            "query": self.query_group_set,
         }
 
     @property
@@ -270,8 +297,21 @@ class Settings(BaseSettings):
     @property
     def chat_ready(self) -> bool:
         return bool(
-            self.chat_enabled
+            self.llm_enabled
+            and self.chat_enabled
             and self.chat_group_set
+            and self.llm_api_key
+            and self.llm_base_url
+            and self.llm_model
+        )
+
+    @property
+    def query_ready(self) -> bool:
+        """搜索子模块是否具备运行条件（功能实现后由服务/插件使用）。"""
+        return bool(
+            self.llm_enabled
+            and self.query_enabled
+            and self.query_group_set
             and self.llm_api_key
             and self.llm_base_url
             and self.llm_model

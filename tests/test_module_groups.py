@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from deltaforce_bot.config import Settings
 from tests.support import make_settings
 
 
@@ -52,4 +53,63 @@ def test_module_group_sets_summary() -> None:
         "fun": {200},
         "challenge": {300},
         "chat": {100},
+        "query": set(),
     }
+
+
+def test_llm_master_defaults_to_disabled() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.llm_enabled is False
+    assert settings.chat_ready is False
+    assert settings.query_ready is False
+
+
+def test_query_module_requires_llm_master_and_sub_switch() -> None:
+    enabled = make_settings(
+        llm_enabled=True,
+        query_enabled=True,
+        query_groups="100，200",
+        llm_api_key="test-key",
+        llm_base_url="https://llm.test/v1",
+        llm_model="test-model",
+    )
+    assert enabled.query_group_set == {100, 200}
+    assert enabled.query_ready is True
+
+    master_off = make_settings(
+        llm_enabled=False,
+        query_enabled=True,
+        query_groups="100",
+    )
+    assert master_off.query_group_set == set()
+    assert master_off.query_ready is False
+
+    sub_off = make_settings(
+        llm_enabled=True,
+        query_enabled=False,
+        query_groups="100",
+    )
+    assert sub_off.query_group_set == set()
+
+    no_groups = make_settings(
+        llm_enabled=True,
+        query_enabled=True,
+        query_groups="",
+    )
+    assert no_groups.query_group_set == set()
+    assert no_groups.query_ready is False
+
+
+def test_chat_ready_requires_llm_master() -> None:
+    base = {
+        "chat_enabled": True,
+        "chat_groups": "100",
+        "llm_api_key": "test-key",
+        "llm_base_url": "https://llm.test/v1",
+        "llm_model": "test-model",
+    }
+    assert make_settings(llm_enabled=True, **base).chat_ready is True
+    assert make_settings(llm_enabled=False, **base).chat_ready is False
+    no_groups = dict(base)
+    no_groups["chat_groups"] = ""
+    assert make_settings(llm_enabled=True, **no_groups).chat_ready is False

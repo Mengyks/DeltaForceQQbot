@@ -11,14 +11,16 @@
 
 为《三角洲行动》玩家提供数据服务的 QQ 群机器人。
 
-**当前状态：v0.9.0（帮助页，已部署待验收）** —— v1 卡战备、v2 群聊机器人、v3 每日密码、v4 B站直播订阅、v5 制造台利润均已上线；
+**当前状态：v0.10.0（大模型模块化 + `/query` 联网搜索，已部署待联调）** —— v1 卡战备、v2 群聊机器人、v3 每日密码、v4 B站直播订阅、v5 制造台利润均已上线；
 v6 帮助页已完成：`/帮助` 返回五点老师的功能指令与示例图片卡片；
 另有 v0.9.0 之后的增量功能「猪猪表情包」（群友发 `猪`/`zhu`/`pig`/`🐖`/`🐷` 随机回图，独立于聊天）、
 「猪结婚」（`/waifu` 或 `/每天日尊挑战`，每天每群形成不重叠配对并拼图回复）
 和「每日天尊挑战」（`/每日天尊挑战`，随机怪物 + 武器 + 头像生成三栏图）；
-403 个自动化测试全部通过；
-线上已运行 v0.9.0（帮助页），等待群内验收；
-代码已提交 GitHub `Mengyks/DeltaForceQQbot`，tag `v0.9.0`。
+485 个自动化测试全部通过；
+2026-12-01 增量：大模型模块化（`LLM_ENABLED` 总开关 + 聊天/搜索子模块），
+帮助页 v7 按模块分组，`/query` 联网搜索已实现；
+线上已运行 v0.10.0 增量，`/query` 已于 2026-12-01 部署，等待群内联调验收；
+代码已提交 GitHub `Mengyks/DeltaForceQQbot`，本轮 tag `v0.10.0`。
 v4 直播见 [docs/10](docs/10-直播订阅.md)，v5 制造台利润见 [docs/11](docs/11-制造台利润.md)，v6 帮助页见 [docs/12](docs/12-帮助命令.md)，
 猪猪表情包见 [docs/16](docs/16-猪猪表情包.md)，猪结婚见 [docs/17](docs/17-猪结婚.md)，每日天尊挑战见 [docs/18](docs/18-每日天尊挑战.md)。
 v3 每日密码：每天 0:15 预热当天缓存、11:00 推送到白名单群，群友也可发 `/每日密码` 查询；
@@ -191,13 +193,17 @@ QQ 账号被腾讯判失效时，机器人自身无法通过 QQ 通知你，所�
 | 工具 | 卡战备、每日密码、制造利润 | `UTILITY_GROUPS` | 沿用 `CHAT_GROUPS` |
 | 娱乐 | 猪猪表情包、猪结婚、直播订阅 | `FUN_GROUPS` | 关闭 |
 | 天尊 | 每日天尊挑战 | `CHALLENGE_GROUPS` | 沿用 `FUN_GROUPS` |
-| 群聊 | 群聊、上下文清理 | `CHAT_GROUPS` + `CHAT_ENABLED` | 关闭 |
+| 大模型 | 聊天（群聊/上下文清理）、搜索（`/query` 联网搜索） | `LLM_ENABLED` + `CHAT_ENABLED/CHAT_GROUPS`、`QUERY_ENABLED/QUERY_GROUPS` | 关闭 |
 
 ```dotenv
+LLM_ENABLED=true              # 大模型总开关；需要聊天/搜索时设为 true
 UTILITY_GROUPS=群号1,群号2
 FUN_GROUPS=群号1,群号2
 CHALLENGE_GROUPS=群号1
+CHAT_ENABLED=false
 CHAT_GROUPS=群号1,群号2
+QUERY_ENABLED=false           # /query 搜索子模块
+QUERY_GROUPS=
 DAILY_PASSWORD_GROUPS=        # 为空跟随 UTILITY_GROUPS
 ```
 
@@ -209,7 +215,8 @@ DAILY_PASSWORD_GROUPS=        # 为空跟随 UTILITY_GROUPS
 默认关闭，配置 `.env` 后启用；只处理群聊，不开私聊。
 
 ```dotenv
-CHAT_ENABLED=true
+LLM_ENABLED=true                  # 大模型总开关；需要聊天/搜索时设为 true
+CHAT_ENABLED=true                 # 聊天子开关；必须与总开关同时开启
 CHAT_GROUPS=群号1,群号2
 CHAT_ALIASES=机器人别名1,别名2
 SUPERUSERS=["你的QQ号"]          # 只有这里的人能清理上下文
@@ -402,6 +409,29 @@ DAILY_CHALLENGE_IMAGE_MAX_KB=350
 
 完整素材说明、模板与部署步骤见 [docs/18-每日天尊挑战.md](docs/18-每日天尊挑战.md)。
 
+## 联网搜索 `/query`（v0.9.0 后增量）
+
+群友发 `/query <问题>`，机器人先回一条「接下来查什么」的确认消息，再异步调用 DeepSeek
+`deepseek_web_search`，把结果汇总成图片卡片。
+
+- 全局悲观锁：同一时刻全机器人只允许一个查询，拿不到锁直接失败，不排队；
+- 每人每小时最多 2 次，全机器人每日最多 40 次（内存计数，重启清零）；
+- 来源只使用模型实际引用的 `annotations`，最多展示 5 个；
+- 卡片 1000×1300：标题框、摘要卡、深色正文框；中文宋体、英文黑体，正文首行缩进 2em；
+- 背景从 `assets/items/backgrounds/query背景图集` 随机抽取，Pillow 压暗/模糊/遮罩后使用；
+- 部署需要安装宋体字体 `fonts-arphic-uming` 并上传背景图集。
+
+```dotenv
+LLM_ENABLED=true
+QUERY_ENABLED=true
+QUERY_GROUPS=群号1,群号2
+QUERY_USER_LIMIT=2
+QUERY_USER_WINDOW=3600
+QUERY_DAILY_LIMIT=40
+```
+
+详细流程、配置、字体/背景、验收见 [docs/23-联网搜索-query.md](docs/23-联网搜索-query.md)。
+
 ## 本地联调工具（不需要 token / 不需要装 NapCat）
 
 | 脚本 | 用途 |
@@ -472,6 +502,8 @@ DeltaForceQQbot/
 | [docs/15-群聊白名单与聊天开关.md](docs/15-群聊白名单与聊天开关.md) | **运维**：把群加入/移出聊天白名单、全局开关聊天、对其他功能的影响 |
 | [docs/16-猪猪表情包.md](docs/16-猪猪表情包.md) | **猪猪表情包**：触发词、按群隔离与冷却、素材来源、部署与验收 |
 | [docs/17-猪结婚.md](docs/17-猪结婚.md) | **猪结婚**：每日不重叠配对、共享缓存、拼图坐标、SQLite 与验收 |
+| [docs/24-本次任务交接总结.md](docs/24-本次任务交接总结.md) | **本轮任务交接**：大模型模块化、/query、架构、生产状态、风险与未来规划 |
+| [docs/23-联网搜索-query.md](docs/23-联网搜索-query.md) | **`/query` 联网搜索**：流程、全局锁/额度、来源、卡片字体、背景处理、部署 |
 | [docs/18-每日天尊挑战.md](docs/18-每日天尊挑战.md) | **每日天尊挑战**：图库命名、三栏 HTML、Playwright 截图压缩、缓存与白名单 |
 | [docs/19-当前交接文档.md](docs/19-当前交接文档.md) | **当前交接文档**：全部功能、实现机制、架构、配置、存储、部署与已知问题 |
 | [docs/19.1-直播订阅按群订阅.md](docs/19.1-直播订阅按群订阅.md) | **19.1 增量变更**：直播按群订阅、群管理员权限、订阅清理、旧表迁移与帮助文案修复 |

@@ -21,6 +21,7 @@ from deltaforce_bot.adapters.live_bilibili import BilibiliLiveClient
 from deltaforce_bot.adapters.live_store import LiveStore
 from deltaforce_bot.adapters.memes import MemeLibrary
 from deltaforce_bot.adapters.orzice import OrziceClient
+from deltaforce_bot.adapters.query_background import QueryBackgroundProvider
 from deltaforce_bot.adapters.ratelimit import SlidingWindowLimiter
 from deltaforce_bot.adapters.waifu_avatar import WaifuAvatarClient
 from deltaforce_bot.adapters.waifu_activity_store import WaifuActivityStore
@@ -40,6 +41,7 @@ from deltaforce_bot.services.live_watch import LiveWatchService
 from deltaforce_bot.services.pig_meme import PigMemeService
 from deltaforce_bot.services.waifu import WaifuService
 from deltaforce_bot.services.waifu_activity import WaifuActivityService
+from deltaforce_bot.services.web_query import WebQueryService
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +66,13 @@ class Runtime:
         self.daily_password_image_cache: TTLCache = TTLCache()  # 每日密码卡片按天缓存
         self.render_flight = SingleFlight()  # 并发查同一档位时只渲染一次
 
-        # 群聊机器人（v2）。聊天关闭时不创建数据库/客户端。
+        # 大模型模块：总开关控制聊天/搜索子模块；聊天关闭时不创建数据库/客户端。
         self.chat_memory: ChatMemory | None = None
         self.chat_client: LLMClient | None = None
         self.chat: ChatService | None = None
         self.chat_user_limiter = SlidingWindowLimiter(settings.chat_rate_user)
         self.chat_group_limiter = SlidingWindowLimiter(settings.chat_rate_group)
-        if settings.chat_enabled:
+        if settings.llm_enabled and settings.chat_enabled:
             try:
                 self.chat_memory = ChatMemory(settings.chat_db_path)
                 if settings.chat_history_ttl_days > 0:
@@ -110,16 +112,83 @@ class Runtime:
                 self.chat_client = None
                 self.chat = None
 
-        if self.chat and self.chat.available and settings.chat_group_set:
-            logger.info(
-                "群聊机器人已启用：%s 个群，模型 %s",
-                len(settings.chat_group_set),
-                settings.llm_model,
-            )
-        elif settings.chat_enabled:
+        if not settings.llm_enabled:
             logger.warning(
-                "CHAT_ENABLED=true，但聊天未就绪（检查 CHAT_GROUPS / LLM_API_KEY / LLM_MODEL）"
+                "大模型模块总开关关闭（LLM_ENABLED=false），聊天与搜索均不可用"
             )
+        else:
+            logger.info(
+                "大模型模块：总开关开启；聊天子模块 %s，搜索子模块（/query）%s",
+                "开启" if settings.chat_enabled else "关闭",
+                "开启" if settings.query_enabled else "关闭",
+            )
+            if self.chat and self.chat.available and settings.chat_group_set:
+                logger.info(
+                    "群聊机器人已启用：%s 个群，模型 %s",
+                    len(settings.chat_group_set),
+                    settings.llm_model,
+                )
+            elif settings.chat_enabled:
+                logger.warning(
+                    "CHAT_ENABLED=true，但聊天未就绪（检查 CHAT_GROUPS / LLM_API_KEY / LLM_MODEL）"
+                )
+
+        # 搜索子模块（/query）：独立于聊天开关，自己拥有 LLM 客户端
+        self.query_client: LLMClient | None = None
+        self.query_backgrounds: QueryBackgroundProvider | None = None
+        self.web_query: WebQueryService | None = None
+        if settings.llm_enabled and settings.query_enabled:
+            query_client: LLMClient | None = None
+            try:
+                backgrounds = QueryBackgroundProvider(
+                    settings.query_background_dir,
+                    width=1000,
+                    height=1300,
+                )
+                if not backgrounds.available:
+                    logger.warning(
+                        "query 背景图集为空或不可读：%s，将使用渐变背景",
+                        settings.query_background_dir,
+                    )
+                query_client = LLMClient(
+                    settings,
+                    timeout=settings.query_timeout,
+                    max_tokens=settings.query_max_answer_tokens,
+                    max_attempts=1,
+                )
+                self.query_client = query_client
+                self.query_backgrounds = backgrounds
+                self.web_query = WebQueryService(
+                    settings,
+                    query_client,
+                    self.renderer,
+                    backgrounds,
+                )
+                if not self.web_query.available:
+                    logger.warning(
+                        "QUERY_ENABLED=true，但搜索未就绪（检查 LLM_API_KEY / LLM_MODEL）"
+                    )
+                elif not settings.query_group_set:
+                    logger.warning("QUERY_GROUPS 为空，/query 不会响应任何群")
+                else:
+                    logger.info(
+                        "搜索子模块（/query）已启用：模型 %s，群 %s，"
+                        "每人 %s 次/%s 秒，每日 %s 次，背景 %s 张%s",
+                        settings.llm_model,
+                        ",".join(str(item) for item in sorted(settings.query_group_set)),
+                        settings.query_user_limit,
+                        settings.query_user_window,
+                        settings.query_daily_limit,
+                        backgrounds.count,
+                        "" if self.renderer is not None else "，渲染关闭将只发文字",
+                    )
+            except Exception as exc:  # noqa: BLE001  搜索故障不能拖垮其他功能
+                logger.warning(
+                    "搜索子模块初始化失败，功能关闭：%s: %s",
+                    exc.__class__.__name__,
+                    exc,
+                )
+                self.web_query = None
         if not settings.orzice_token:
             logger.warning("未配置 ORZICE_TOKEN，数据源请求将直接失败（请检查 .env）")
 
@@ -428,7 +497,8 @@ class Runtime:
             ("utility", "工具模块（卡战备/每日密码/制造利润）"),
             ("fun", "娱乐模块（猪猪表情包/猪结婚/直播订阅）"),
             ("challenge", "天尊模块（每日天尊挑战）"),
-            ("chat", "群聊模块"),
+            ("chat", "聊天子模块（群聊）"),
+            ("query", "搜索子模块（/query）"),
         ):
             groups = module_sets[module]
             if groups:
@@ -437,7 +507,7 @@ class Runtime:
                     label,
                     ",".join(str(item) for item in sorted(groups)),
                 )
-            else:
+            elif module != "query":
                 logger.warning("%s未开放任何群", label)
 
     def is_debug_group(self, group_id: int | None) -> bool:
@@ -448,6 +518,8 @@ class Runtime:
             await self.chat.aclose()
         if self.chat_client is not None:
             await self.chat_client.aclose()
+        if self.query_client is not None:
+            await self.query_client.aclose()
         if self.chat_memory is not None:
             await asyncio.to_thread(self.chat_memory.close)
         if self.daily_password is not None:

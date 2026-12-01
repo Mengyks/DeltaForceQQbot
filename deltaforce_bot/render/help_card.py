@@ -2,6 +2,8 @@
 
 原型：assets/items/html_prototype/帮助命令原型.png
 背景：assets/items/backgrounds/帮助窗口背景.jpg
+
+卡片按模块分组：每个模块一个分组标题，下面是该模块的功能区块。
 """
 
 from __future__ import annotations
@@ -14,9 +16,10 @@ from deltaforce_bot.render.assets import file_url
 from deltaforce_bot.render.renderer import CardRenderer, RenderError
 from deltaforce_bot.services.help import (
     HELP_FOOTER,
-    HELP_SECTIONS,
+    HELP_MODULES,
     HELP_SUBTITLE,
     HELP_TITLE,
+    sections_for_module,
 )
 
 logger = logging.getLogger(__name__)
@@ -39,9 +42,17 @@ class HelpCardCommand:
 class HelpCardSection:
     title: str
     badge: str
-    accent: str
     commands: list[HelpCardCommand]
     note: str
+
+
+@dataclass(frozen=True)
+class HelpCardModule:
+    key: str
+    title: str
+    accent: str
+    note: str
+    sections: list[HelpCardSection]
 
 
 @dataclass(frozen=True)
@@ -50,7 +61,12 @@ class HelpCardContext:
     subtitle: str
     footer: str
     background_url: str | None
-    sections: list[HelpCardSection]
+    modules: list[HelpCardModule]
+
+    @property
+    def sections(self) -> list[HelpCardSection]:
+        """扁平化的功能区块，便于测试/其他调用方按原方式读取。"""
+        return [section for module in self.modules for section in module.sections]
 
 
 def build_help_card_context(background_path: Path | None) -> HelpCardContext:
@@ -60,25 +76,33 @@ def build_help_card_context(background_path: Path | None) -> HelpCardContext:
     else:
         logger.warning("帮助页背景图不存在，使用渐变背景")
 
-    sections = [
-        HelpCardSection(
-            title=section.title,
-            badge=section.badge,
-            accent=section.accent,
-            commands=[
-                HelpCardCommand(command=command.command, example=command.example)
-                for command in section.commands
+    modules = [
+        HelpCardModule(
+            key=module.key,
+            title=module.title,
+            accent=module.accent,
+            note=module.note,
+            sections=[
+                HelpCardSection(
+                    title=section.title,
+                    badge=section.badge,
+                    commands=[
+                        HelpCardCommand(command=command.command, example=command.example)
+                        for command in section.commands
+                    ],
+                    note=section.note,
+                )
+                for section in sections_for_module(module.key)
             ],
-            note=section.note,
         )
-        for section in HELP_SECTIONS
+        for module in HELP_MODULES
     ]
     return HelpCardContext(
         title=HELP_TITLE,
         subtitle=HELP_SUBTITLE,
         footer=HELP_FOOTER,
         background_url=background_url,
-        sections=sections,
+        modules=modules,
     )
 
 

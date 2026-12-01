@@ -34,16 +34,24 @@ def test_context_uses_background_and_sections(tmp_path: Path) -> None:
         "卡战备",
         "每日密码",
         "制造利润",
-        "直播订阅",
-        "群聊",
-        "管理员",
         "猪猪表情包",
         "猪结婚",
+        "直播订阅",
         "每日天尊挑战",
+        "群聊",
+        "管理员",
+        "AI 搜索",
+    ]
+    assert [module.title for module in context.modules] == [
+        "工具模块",
+        "娱乐模块",
+        "天尊模块",
+        "大模型模块",
     ]
     assert context.sections[0].commands[0].command.startswith("/卡战备")
     assert context.sections[0].commands[0].example == "/卡战备 巴克什 绝密"
-    assert context.sections[3].commands[0].example == "/直播订阅 添加 672328094"
+    assert context.sections[5].commands[0].example == "/直播订阅 添加 672328094"
+    assert context.sections[-1].commands[0].command == "/query <问题>"
 
 
 def test_missing_background_falls_back(tmp_path: Path) -> None:
@@ -60,7 +68,11 @@ def test_template_contains_help_fields(tmp_path: Path) -> None:
     html = env.get_template("help_card.html.j2").render(**context.__dict__)
 
     assert "五点老师 · 帮助命令" in html
-    assert "HELP / COMMANDS" in html
+    assert "HELP / MODULES" in html
+    assert "工具模块" in html
+    assert "娱乐模块" in html
+    assert "天尊模块" in html
+    assert "大模型模块" in html
     assert "/卡战备" in html
     assert "示例：/卡战备 巴克什 绝密" in html
     assert "/每日密码" in html
@@ -69,7 +81,10 @@ def test_template_contains_help_fields(tmp_path: Path) -> None:
     assert "/waifu" in html
     assert "猪 / zhu / pig" in html
     assert "/每日天尊挑战" in html
-    assert "feature wide" in html
+    assert "/query &lt;问题&gt;" in html
+    assert "联网搜索后汇总成卡片" in html
+    assert "module-grid" in html
+    assert "feature solo" in html
     assert "@五点" in html
     assert "背景" not in html  # 模板里不应出现占位文案
     assert "background-image" in html
