@@ -23,6 +23,7 @@ from deltaforce_bot.adapters.memes import MemeLibrary
 from deltaforce_bot.adapters.orzice import OrziceClient
 from deltaforce_bot.adapters.ratelimit import SlidingWindowLimiter
 from deltaforce_bot.adapters.waifu_avatar import WaifuAvatarClient
+from deltaforce_bot.adapters.waifu_activity_store import WaifuActivityStore
 from deltaforce_bot.adapters.waifu_store import WaifuStore
 from deltaforce_bot.config import Settings, get_settings
 from deltaforce_bot.models.gate import GateConfig, load_gate_config
@@ -38,6 +39,7 @@ from deltaforce_bot.services.gear_loadout import GearLoadoutService
 from deltaforce_bot.services.live_watch import LiveWatchService
 from deltaforce_bot.services.pig_meme import PigMemeService
 from deltaforce_bot.services.waifu import WaifuService
+from deltaforce_bot.services.waifu_activity import WaifuActivityService
 
 logger = logging.getLogger(__name__)
 
@@ -170,14 +172,14 @@ class Runtime:
                 self.live_client = live_client
                 self.live_store = live_store
                 logger.info(
-                    "直播订阅已启用：B站，轮询 %s 秒，推送群 %s",
+                    "直播订阅已启用：B站，轮询 %s 秒，娱乐模块群 %s",
                     settings.live_poll_interval,
-                    ",".join(str(item) for item in sorted(settings.chat_group_set))
+                    ",".join(str(item) for item in sorted(settings.fun_group_set))
                     or "未配置",
                 )
-                if not settings.chat_group_set:
+                if not settings.fun_group_set:
                     logger.warning(
-                        "直播订阅没有目标群（CHAT_GROUPS 为空），开播不会推送"
+                        "直播订阅没有目标群（FUN_GROUPS 为空），开播不会推送"
                     )
             except Exception as exc:  # noqa: BLE001  直播故障不能拖垮其他功能
                 logger.warning(
@@ -249,6 +251,8 @@ class Runtime:
         self.waifu: WaifuService | None = None
         self.waifu_store: WaifuStore | None = None
         self.waifu_avatar: WaifuAvatarClient | None = None
+        self.waifu_activity: WaifuActivityService | None = None
+        self.waifu_activity_store: WaifuActivityStore | None = None
         if settings.waifu_enabled:
             store: WaifuStore | None = None
             avatar: WaifuAvatarClient | None = None
@@ -260,6 +264,17 @@ class Runtime:
                     - timedelta(days=max(settings.waifu_keep_days - 1, 0))
                 ).strftime("%Y-%m-%d")
                 removed = store.prune_before(cutoff)
+                try:
+                    fixed_added = store.ensure_fixed_pairs(
+                        settings.waifu_fixed_pair_list
+                    )
+                except Exception as exc:  # noqa: BLE001  固定配对写入失败不影响随机配对
+                    logger.warning(
+                        "猪结婚固定配对写入失败：%s: %s",
+                        exc.__class__.__name__,
+                        exc,
+                    )
+                    fixed_added = 0
                 avatar = WaifuAvatarClient(
                     timeout=settings.waifu_avatar_timeout,
                     max_bytes=settings.waifu_avatar_max_bytes,
@@ -270,9 +285,12 @@ class Runtime:
                     template,
                     max_attempts=settings.waifu_max_attempts,
                     keep_days=settings.waifu_keep_days,
+                    activity_base_weight=settings.waifu_activity_base_weight,
                 )
                 self.waifu_store = store
                 self.waifu_avatar = avatar
+                if fixed_added:
+                    logger.info("猪结婚固定配对：新增 %s 组", fixed_added)
                 logger.info(
                     "猪结婚已启用：模板 %s，保留 %s 天%s",
                     settings.waifu_template,
@@ -293,6 +311,50 @@ class Runtime:
                         store.close()
                     except Exception:  # noqa: BLE001
                         pass
+
+            # 活跃度：只被动记录消息条数；固定配对用户由 service 跳过
+            if (
+                self.waifu is not None
+                and self.waifu_store is not None
+                and settings.waifu_activity_enabled
+            ):
+                activity_store: WaifuActivityStore | None = None
+                try:
+                    activity_store = WaifuActivityStore(
+                        settings.waifu_activity_db_path
+                    )
+                    cutoff = (
+                        datetime.now(timezone(timedelta(hours=8)))
+                        - timedelta(
+                            days=max(settings.waifu_activity_keep_days - 1, 0)
+                        )
+                    ).strftime("%Y-%m-%d")
+                    removed = activity_store.prune_before(cutoff)
+                    self.waifu_activity = WaifuActivityService(
+                        activity_store,
+                        self.waifu_store,
+                    )
+                    self.waifu_activity_store = activity_store
+                    logger.info(
+                        "猪结婚活跃度记录已启用：按天计数、昨日懒加载，"
+                        "保底权重 %s，保留 %s 天%s",
+                        max(settings.waifu_activity_base_weight, 0),
+                        settings.waifu_activity_keep_days,
+                        f"，清理 {removed} 行旧计数" if removed else "",
+                    )
+                except Exception as exc:  # noqa: BLE001  计数失败只影响加权
+                    logger.warning(
+                        "猪结婚活跃度初始化失败，使用均匀随机：%s: %s",
+                        exc.__class__.__name__,
+                        exc,
+                    )
+                    self.waifu_activity = None
+                    self.waifu_activity_store = None
+                    if activity_store is not None:
+                        try:
+                            activity_store.close()
+                        except Exception:  # noqa: BLE001
+                            pass
 
         # 每日天尊挑战（/每日天尊挑战）：随机怪物/武器 + 头像 → HTML 截图
         self.daily_challenge: DailyChallengeService | None = None
@@ -361,15 +423,22 @@ class Runtime:
                     except Exception:  # noqa: BLE001
                         pass
 
-        if not settings.fun_group_set:
-            logger.warning(
-                "FUN_GROUPS 为空：猪猪表情包/猪结婚/每日天尊挑战不会响应任何群"
-            )
-        else:
-            logger.info(
-                "娱乐功能开放群：%s",
-                ",".join(str(item) for item in sorted(settings.fun_group_set)),
-            )
+        module_sets = settings.module_group_sets
+        for module, label in (
+            ("utility", "工具模块（卡战备/每日密码/制造利润）"),
+            ("fun", "娱乐模块（猪猪表情包/猪结婚/直播订阅）"),
+            ("challenge", "天尊模块（每日天尊挑战）"),
+            ("chat", "群聊模块"),
+        ):
+            groups = module_sets[module]
+            if groups:
+                logger.info(
+                    "%s开放群：%s",
+                    label,
+                    ",".join(str(item) for item in sorted(groups)),
+                )
+            else:
+                logger.warning("%s未开放任何群", label)
 
     def is_debug_group(self, group_id: int | None) -> bool:
         return group_id is not None and group_id in self.debug_groups
@@ -394,6 +463,8 @@ class Runtime:
             await self.waifu_avatar.aclose()
         if self.waifu_store is not None:
             await asyncio.to_thread(self.waifu_store.close)
+        if self.waifu_activity_store is not None:
+            await asyncio.to_thread(self.waifu_activity_store.close)
         if self.daily_challenge_avatar is not None:
             await self.daily_challenge_avatar.aclose()
         if self.daily_challenge_store is not None:

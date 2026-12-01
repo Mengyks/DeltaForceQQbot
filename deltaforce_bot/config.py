@@ -37,12 +37,17 @@ class Settings(BaseSettings):
     rate_limit_group: int = 10
     debug_groups: str = ""
 
-    # 娱乐功能白名单（猪猪表情包、猪结婚、每日天尊挑战）：为空=全部关闭
+    # 功能模块群白名单（按模块对群开放；为空时的回退见各 property）
+    # 工具模块：卡战备、每日密码、制造利润；为空沿用 CHAT_GROUPS
+    utility_groups: str = ""
+    # 娱乐模块：猪猪表情包、猪结婚、直播订阅；为空=关闭
     fun_groups: str = ""
+    # 天尊模块：每日天尊挑战；为空沿用 FUN_GROUPS
+    challenge_groups: str = ""
 
     # 群聊机器人（v2）
     chat_enabled: bool = False
-    chat_groups: str = ""  # 允许聊天的群，英文/中文逗号分隔；为空=关闭
+    chat_groups: str = ""  # 群聊模块；同时作为工具模块的回退；为空=关闭
     chat_aliases: str = ""  # 群里叫它的名字，逗号分隔
     chat_ignore_qq: str = ""  # 需要忽略的其他机器人/账号 QQ
     chat_db_path: Path = PROJECT_ROOT / "data" / "chat.sqlite3"
@@ -89,6 +94,15 @@ class Settings(BaseSettings):
     waifu_avatar_timeout: float = 10.0
     waifu_avatar_max_bytes: int = 5 * 1024 * 1024
     waifu_max_attempts: int = 3  # 头像失败时最多尝试几个候选
+
+    # 固定配对（硬绑定，不支持指令增删）：A:B, C:D；启动时补写到 waifu_fixed_pairs
+    waifu_fixed_pairs: str = "1402798763:729051373"
+
+    # 猪结婚活跃度：被动记录群消息条数，按天聚合；不保存消息内容
+    waifu_activity_enabled: bool = True
+    waifu_activity_db_path: Path = PROJECT_ROOT / "data" / "waifu_activity.sqlite3"
+    waifu_activity_base_weight: int = 1  # 沉默成员保底权重
+    waifu_activity_keep_days: int = 30  # 计数保留天数
 
     # 每日天尊挑战（/每日天尊挑战）：随机怪物 + 武器 + 发送者头像 → HTML 截图
     daily_challenge_enabled: bool = True
@@ -174,8 +188,13 @@ class Settings(BaseSettings):
 
     @property
     def fun_group_set(self) -> set[int]:
-        """娱乐功能开放群；为空时猪猪表情包/猪结婚/每日天尊挑战全部关闭。"""
+        """娱乐模块：猪猪表情包、猪结婚、直播订阅；为空时全部关闭。"""
         return self._parse_ints(self.fun_groups)
+
+    @property
+    def challenge_group_set(self) -> set[int]:
+        """天尊模块；为空时沿用 FUN_GROUPS，保持旧配置兼容。"""
+        return self._parse_ints(self.challenge_groups) or self.fun_group_set
 
     @staticmethod
     def _parse_ints(value: str) -> set[int]:
@@ -189,6 +208,21 @@ class Settings(BaseSettings):
     @property
     def chat_group_set(self) -> set[int]:
         return self._parse_ints(self.chat_groups)
+
+    @property
+    def utility_group_set(self) -> set[int]:
+        """工具模块：卡战备、每日密码、制造利润；为空时沿用 CHAT_GROUPS。"""
+        return self._parse_ints(self.utility_groups) or self.chat_group_set
+
+    @property
+    def module_group_sets(self) -> dict[str, set[int]]:
+        """按模块汇总群白名单，供启动日志/管理工具使用。"""
+        return {
+            "utility": self.utility_group_set,
+            "fun": self.fun_group_set,
+            "challenge": self.challenge_group_set,
+            "chat": self.chat_group_set,
+        }
 
     @property
     def chat_alias_list(self) -> list[str]:
@@ -208,6 +242,32 @@ class Settings(BaseSettings):
         }
 
     @property
+    def waifu_fixed_pair_list(self) -> list[tuple[int, int]]:
+        """解析 WAIFU_FIXED_PAIRS：A:B,C:D；只接受正整数，忽略自配对。"""
+        pairs: list[tuple[int, int]] = []
+        seen: set[tuple[int, int]] = set()
+        for part in (self.waifu_fixed_pairs or "").replace("，", ",").split(","):
+            token = part.strip()
+            if not token:
+                continue
+            separator = ":" if ":" in token else ("-" if "-" in token else None)
+            if separator is None:
+                continue
+            left, right = token.split(separator, 1)
+            left, right = left.strip(), right.strip()
+            if not (left.isdigit() and right.isdigit()):
+                continue
+            user_a, user_b = int(left), int(right)
+            if user_a <= 0 or user_b <= 0 or user_a == user_b:
+                continue
+            key = (min(user_a, user_b), max(user_a, user_b))
+            if key in seen:
+                continue
+            seen.add(key)
+            pairs.append((user_a, user_b))
+        return pairs
+
+    @property
     def chat_ready(self) -> bool:
         return bool(
             self.chat_enabled
@@ -219,8 +279,8 @@ class Settings(BaseSettings):
 
     @property
     def daily_password_group_set(self) -> set[int]:
-        """定时推送目标群；未单独配置时沿用聊天白名单群。"""
-        return self._parse_ints(self.daily_password_groups) or self.chat_group_set
+        """定时推送目标群；未单独配置时沿用工具模块群（再回退 CHAT_GROUPS）。"""
+        return self._parse_ints(self.daily_password_groups) or self.utility_group_set
 
     @property
     def daily_password_source_list(self) -> list[str]:

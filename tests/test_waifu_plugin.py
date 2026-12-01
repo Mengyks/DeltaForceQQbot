@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import nonebot
 import pytest
-from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message
+from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message, MessageSegment
 
 from deltaforce_bot.models.waifu import WaifuMember, WaifuResult
 from deltaforce_bot.services.waifu import (
@@ -27,16 +27,18 @@ def make_event(
     user_id: int = 20000,
     self_id: int = 10000,
     message_id: int = 42,
+    time: int = 0,
+    message: Message | None = None,
 ) -> GroupMessageEvent:
     return GroupMessageEvent(
-        time=0,
+        time=time,
         self_id=self_id,
         post_type="message",
         message_type="group",
         sub_type="normal",
         message_id=message_id,
         user_id=user_id,
-        message=Message(text),
+        message=message or Message(text),
         raw_message=text,
         font=0,
         sender={"card": "群友A", "nickname": "A"},
@@ -158,10 +160,43 @@ class FakeService:
         return self.result
 
 
-def make_runtime(service: FakeService | None, *, ignore: set[str] | None = None):
+class FakeActivity:
+    def __init__(
+        self,
+        counts: dict[int, int] | None = None,
+        *,
+        error: Exception | None = None,
+    ) -> None:
+        self.counts = counts
+        self.error = error
+        self.records: list[dict] = []
+        self.count_groups: list[int] = []
+
+    async def record_message(self, **kwargs) -> None:
+        self.records.append(kwargs)
+        if self.error is not None:
+            raise self.error
+
+    async def counts_for(self, group_id: int) -> dict[int, int] | None:
+        self.count_groups.append(group_id)
+        if self.error is not None:
+            raise self.error
+        return self.counts
+
+
+def make_runtime(
+    service: FakeService | None,
+    *,
+    ignore: set[str] | None = None,
+    activity: FakeActivity | None = None,
+):
     return SimpleNamespace(
-        settings=SimpleNamespace(chat_ignore_qq_set=ignore or set()),
+        settings=SimpleNamespace(
+            chat_ignore_qq_set=ignore or set(),
+            fun_group_set={30000},
+        ),
         waifu=service,
+        waifu_activity=activity,
     )
 
 
@@ -173,12 +208,15 @@ async def call_handler(
     bot: FakeBot | None = None,
     service: FakeService | None = None,
     ignore: set[str] | None = None,
+    activity: FakeActivity | None = None,
     fail_first_send: bool = False,
 ):
     matcher = FakeMatcher(fail_first_send=fail_first_send)
     monkeypatch.setattr(plugin.module, "waifu_matcher", matcher)
     monkeypatch.setattr(
-        plugin.module, "get_runtime", lambda: make_runtime(service, ignore=ignore)
+        plugin.module,
+        "get_runtime",
+        lambda: make_runtime(service, ignore=ignore, activity=activity),
     )
     try:
         await plugin.module.handle_waifu(bot or FakeBot(), event)
@@ -317,3 +355,133 @@ def test_build_message_without_reply_when_message_id_missing(plugin) -> None:
     message = plugin.module._build_message(event, result)
 
     assert [segment.type for segment in message] == ["image", "text"]
+
+
+async def test_record_activity_counts_normal_message(plugin, monkeypatch) -> None:
+    activity = FakeActivity()
+    runtime = make_runtime(None, activity=activity)
+    monkeypatch.setattr(plugin.module, "get_runtime", lambda: runtime)
+
+    await plugin.module.record_waifu_activity(
+        make_event("今天真热", time=1796000000)
+    )
+
+    assert activity.records == [
+        {
+            "group_id": 30000,
+            "user_id": 20000,
+            "timestamp": 1796000000.0,
+        }
+    ]
+    assert set(activity.records[0]) == {"group_id", "user_id", "timestamp"}
+
+
+async def test_record_activity_counts_image_message(plugin, monkeypatch) -> None:
+    activity = FakeActivity()
+    runtime = make_runtime(None, activity=activity)
+    monkeypatch.setattr(plugin.module, "get_runtime", lambda: runtime)
+    event = make_event(
+        "",
+        time=1796000001,
+        message=Message(MessageSegment.image("base64://aGVsbG8=")),
+    )
+
+    await plugin.module.record_waifu_activity(event)
+
+    assert len(activity.records) == 1
+    assert activity.records[0]["user_id"] == 20000
+
+
+async def test_record_activity_skips_commands_bots_and_other_groups(
+    plugin, monkeypatch
+) -> None:
+    activity = FakeActivity()
+    runtime = make_runtime(None, activity=activity)
+    monkeypatch.setattr(plugin.module, "get_runtime", lambda: runtime)
+
+    await plugin.module.record_waifu_activity(make_event("/waifu"))
+    await plugin.module.record_waifu_activity(make_event("/帮助"))
+    await plugin.module.record_waifu_activity(
+        make_event("普通消息", user_id=10000, self_id=10000)
+    )
+    await plugin.module.record_waifu_activity(
+        make_event("普通消息", user_id=20000),
+    )
+    await plugin.module.record_waifu_activity(
+        make_event("普通消息", group_id=30001)
+    )
+
+    # 最后一条在 FUN_GROUPS 内，但前四条都应被过滤
+    assert len(activity.records) == 1
+    assert activity.records[0]["group_id"] == 30000
+
+
+async def test_record_activity_skips_ignored_user(plugin, monkeypatch) -> None:
+    activity = FakeActivity()
+    runtime = make_runtime(None, activity=activity, ignore={"20000"})
+    monkeypatch.setattr(plugin.module, "get_runtime", lambda: runtime)
+
+    await plugin.module.record_waifu_activity(make_event("普通消息"))
+
+    assert activity.records == []
+
+
+async def test_record_activity_failure_does_not_raise(plugin, monkeypatch) -> None:
+    activity = FakeActivity(error=RuntimeError("db down"))
+    runtime = make_runtime(None, activity=activity)
+    monkeypatch.setattr(plugin.module, "get_runtime", lambda: runtime)
+
+    await plugin.module.record_waifu_activity(make_event("普通消息"))
+
+    assert len(activity.records) == 1
+
+
+async def test_handler_passes_yesterday_counts(plugin, monkeypatch) -> None:
+    result = WaifuResult(partner_id=2, partner_name="群友B", image=b"image-bytes")
+    service = FakeService(result=result)
+    activity = FakeActivity({2: 9})
+
+    matcher = await call_handler(
+        plugin,
+        monkeypatch,
+        make_event("/waifu"),
+        service=service,
+        activity=activity,
+    )
+
+    assert len(matcher.sent) == 1
+    assert activity.count_groups == [30000]
+    assert service.calls[0]["activity_counts"] == {2: 9}
+
+
+async def test_handler_no_activity_data_passes_none(plugin, monkeypatch) -> None:
+    result = WaifuResult(partner_id=2, partner_name="群友B", image=b"image-bytes")
+    service = FakeService(result=result)
+    activity = FakeActivity(None)
+
+    await call_handler(
+        plugin,
+        monkeypatch,
+        make_event("/waifu"),
+        service=service,
+        activity=activity,
+    )
+
+    assert service.calls[0]["activity_counts"] is None
+
+
+async def test_handler_activity_read_failure_passes_none(plugin, monkeypatch) -> None:
+    result = WaifuResult(partner_id=2, partner_name="群友B", image=b"image-bytes")
+    service = FakeService(result=result)
+    activity = FakeActivity(error=RuntimeError("db down"))
+
+    matcher = await call_handler(
+        plugin,
+        monkeypatch,
+        make_event("/waifu"),
+        service=service,
+        activity=activity,
+    )
+
+    assert len(matcher.sent) == 1
+    assert service.calls[0]["activity_counts"] is None

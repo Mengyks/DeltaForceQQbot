@@ -151,7 +151,7 @@ def make_command_runtime(service: FakeCommandService | None = None):
     limiter = SlidingWindowLimiter(100)
     return SimpleNamespace(
         live=service or FakeCommandService(),
-        settings=SimpleNamespace(chat_group_set={30000}),
+        settings=SimpleNamespace(fun_group_set={30000}),
         is_debug_group=lambda group_id: True,
         live_group_limiter=limiter,
         live_user_limiter=limiter,
@@ -250,7 +250,7 @@ async def test_command_rejects_other_group_and_disabled(plugin, monkeypatch) -> 
         make_event("/直播订阅 列表", role="owner", group_id=99999),
         service=service,
     )
-    assert "本群未配置直播订阅" in matcher.messages[-1]
+    assert "本群未开放直播订阅" in matcher.messages[-1]
 
     disabled = make_command_runtime(service)
     disabled.live = None

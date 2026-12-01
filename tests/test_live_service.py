@@ -416,7 +416,7 @@ async def test_poll_ignores_subscriptions_of_groups_outside_whitelist(tmp_path: 
     service, store, client = make_service(
         tmp_path,
         {"1": status(live_status=1, live_time=1000)},
-        chat_groups="30000",
+        fun_groups="30000",
     )
     try:
         await asyncio.to_thread(

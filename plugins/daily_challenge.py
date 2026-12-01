@@ -34,7 +34,7 @@ def _is_daily_challenge_command(event: GroupMessageEvent) -> bool:
         settings = get_runtime().settings
     except Exception:  # noqa: BLE001  运行时未初始化时不触发
         return False
-    return event.group_id in settings.fun_group_set
+    return event.group_id in settings.challenge_group_set
 
 
 daily_challenge_matcher = on_message(

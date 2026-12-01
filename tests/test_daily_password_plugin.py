@@ -22,7 +22,7 @@ BJ = timezone(timedelta(hours=8))
 TODAY = "2026-10-23"
 
 
-def make_event(text: str) -> GroupMessageEvent:
+def make_event(text: str, *, group_id: int = 30000) -> GroupMessageEvent:
     return GroupMessageEvent(
         time=0,
         self_id=10000,
@@ -35,7 +35,7 @@ def make_event(text: str) -> GroupMessageEvent:
         raw_message=text,
         font=0,
         sender={},
-        group_id=30000,
+        group_id=group_id,
     )
 
 
@@ -68,7 +68,14 @@ def test_matcher_priority(plugin) -> None:
     assert plugin.module.daily_password_matcher.block is True
 
 
-def test_command_rule(plugin) -> None:
+def test_command_rule(plugin, monkeypatch) -> None:
+    monkeypatch.setattr(
+        plugin.module,
+        "get_runtime",
+        lambda: SimpleNamespace(
+            settings=SimpleNamespace(utility_group_set={30000})
+        ),
+    )
     rule = plugin.module._is_daily_password_command
 
     assert rule(make_event("/每日密码")) is True
@@ -81,6 +88,7 @@ def test_command_rule(plugin) -> None:
     assert rule(make_event("今天每日密码")) is False
     assert rule(make_event("卡战备 巴克什 绝密")) is False
     assert rule(make_event("今天天气真好")) is False
+    assert rule(make_event("/每日密码", group_id=30001)) is False
 
 
 class FakeBot:

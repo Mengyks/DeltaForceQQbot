@@ -21,7 +21,15 @@ logger = logging.getLogger(__name__)
 
 
 def _is_gear_command(event: MessageEvent) -> bool:
-    return bool(COMMAND_PATTERN.match(event.get_plaintext() or ""))
+    if not COMMAND_PATTERN.match(event.get_plaintext() or ""):
+        return False
+    if not isinstance(event, GroupMessageEvent):
+        return True
+    try:
+        settings = get_runtime().settings
+    except Exception:  # noqa: BLE001  运行时未初始化时不触发
+        return False
+    return event.group_id in settings.utility_group_set
 
 
 gear_matcher = on_message(rule=Rule(_is_gear_command), priority=10, block=True)

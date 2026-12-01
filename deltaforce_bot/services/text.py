@@ -47,6 +47,21 @@ DAILY_CHALLENGE_COMMAND_PATTERN = re.compile(
     r"^\s*[/／]\s*每日天尊挑战\s*$",
 )
 
+
+def is_known_command(text: str) -> bool:
+    """整条消息是否是机器人已知命令（活跃度记录时排除）。"""
+    stripped = (text or "").strip()
+    return bool(
+        COMMAND_PATTERN.match(stripped)
+        or DAILY_PASSWORD_COMMAND_PATTERN.match(stripped)
+        or LIVE_COMMAND_PATTERN.match(stripped)
+        or CRAFTING_COMMAND_PATTERN.match(stripped)
+        or HELP_COMMAND_PATTERN.match(stripped)
+        or WAIFU_COMMAND_PATTERN.match(stripped)
+        or DAILY_CHALLENGE_COMMAND_PATTERN.match(stripped)
+        or stripped.startswith("上下文清理")
+    )
+
 EXCHANGE_KEYWORDS = ("兑换", "军需处", "军需")
 
 # 凑战备（DIY）的部位关键词，功能恢复时直接可用

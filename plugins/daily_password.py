@@ -2,7 +2,8 @@
 
 - 查询：同一天只向上游取一次（服务层持久缓存），每个群 5 分钟内最多触发一次；
 - 预热：每天 00:15 起确保当天缓存就绪，群友白天的查询直接命中缓存；
-- 推送：每天 11:00 只推 ``DAILY_PASSWORD_GROUPS``，为空时沿用 ``CHAT_GROUPS``；同一天每群只推一次；
+- 推送：每天 11:00 只推 ``DAILY_PASSWORD_GROUPS``，为空时沿用工具模块群
+  （``UTILITY_GROUPS``，再回退 ``CHAT_GROUPS``）；同一天每群只推一次；
 - 预热/推送错过时（服务重启、QQ 掉线）在各自窗口内重试。
 """
 
@@ -42,7 +43,13 @@ FETCH_WARNING_INTERVAL_SECONDS = 300
 def _is_daily_password_command(event: GroupMessageEvent) -> bool:
     if not isinstance(event, GroupMessageEvent):
         return False
-    return bool(DAILY_PASSWORD_COMMAND_PATTERN.match((event.get_plaintext() or "").strip()))
+    if not DAILY_PASSWORD_COMMAND_PATTERN.match((event.get_plaintext() or "").strip()):
+        return False
+    try:
+        settings = get_runtime().settings
+    except Exception:  # noqa: BLE001  运行时未初始化时不触发
+        return False
+    return event.group_id in settings.utility_group_set
 
 
 daily_password_matcher = on_message(
@@ -375,7 +382,7 @@ async def _start_scheduler() -> None:
     groups = settings.daily_password_group_set
     if not groups:
         logger.warning(
-            "每日密码定时推送未启动：没有目标群（配置 DAILY_PASSWORD_GROUPS 或 CHAT_GROUPS）"
+            "每日密码定时推送未启动：没有目标群（配置 DAILY_PASSWORD_GROUPS 或 UTILITY_GROUPS/CHAT_GROUPS）"
         )
         return
     if _push_task is not None and not _push_task.done():

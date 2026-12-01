@@ -103,7 +103,7 @@ def make_live_settings(tmp_path: Path, **overrides: Any) -> Settings:
         "live_image_max_kb": 350,
         "live_rate_user": 100,
         "live_rate_group": 100,
-        "chat_groups": "30000,30001",
+        "fun_groups": "30000,30001",
     }
     base.update(overrides)
     return make_settings(**base)

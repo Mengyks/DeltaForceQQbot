@@ -182,6 +182,27 @@ QQ 账号被腾讯判失效时，机器人自身无法通过 QQ 通知你，所�
 
 配置见 `.env.example` 的「掉线监控」段；实现与测试在 `deltaforce_bot/watchdog.py` 与 `tests/test_watchdog.py`。
 
+## 功能模块与群白名单
+
+功能按模块对群开放；`/帮助` 通用，不受模块限制。
+
+| 模块 | 包含功能 | 群白名单 | 为空时 |
+| --- | --- | --- | --- |
+| 工具 | 卡战备、每日密码、制造利润 | `UTILITY_GROUPS` | 沿用 `CHAT_GROUPS` |
+| 娱乐 | 猪猪表情包、猪结婚、直播订阅 | `FUN_GROUPS` | 关闭 |
+| 天尊 | 每日天尊挑战 | `CHALLENGE_GROUPS` | 沿用 `FUN_GROUPS` |
+| 群聊 | 群聊、上下文清理 | `CHAT_GROUPS` + `CHAT_ENABLED` | 关闭 |
+
+```dotenv
+UTILITY_GROUPS=群号1,群号2
+FUN_GROUPS=群号1,群号2
+CHALLENGE_GROUPS=群号1
+CHAT_GROUPS=群号1,群号2
+DAILY_PASSWORD_GROUPS=        # 为空跟随 UTILITY_GROUPS
+```
+
+详细回退规则、常见操作和排查见 [docs/15-群聊白名单与聊天开关.md](docs/15-群聊白名单与聊天开关.md)。
+
 ## 群聊机器人（v2）
 
 在指定群聊里接入 DeepSeek V4.1 Flash（OpenAI 兼容接口），支持群共享上下文和图片/表情包理解。
@@ -223,7 +244,7 @@ DAILY_PASSWORD_ENABLED=true
 DAILY_PASSWORD_SOURCES=4399,eleven     # 主源 4399 游戏盒，失败换 eleven.icu
 DAILY_PASSWORD_REFRESH_TIME=00:15      # 预热当天缓存
 DAILY_PASSWORD_PUSH_TIME=11:00         # 固定推送
-DAILY_PASSWORD_GROUPS=                 # 为空则沿用 CHAT_GROUPS
+DAILY_PASSWORD_GROUPS=                 # 为空则沿用 UTILITY_GROUPS（再回退 CHAT_GROUPS）
 DAILY_PASSWORD_QUERY_COOLDOWN=300      # 同一个群 5 分钟一次
 ```
 
@@ -256,6 +277,7 @@ LIVE_IMAGE_MAX_KB=350           # 卡片压缩目标；超过自动降质量
 ```
 
 - **按群订阅**：A 群添加/删除只影响 A 群，不会广播到 B/C 群；同一个 UID 可以在多个群分别订阅。
+- **模块门禁**：命令和推送都受娱乐模块 `FUN_GROUPS` 控制；群移出后订阅保留但暂停推送。
 - **权限**：群主、群管理员和 `SUPERUSERS` 可以添加/删除；普通群友可以看列表和查询。
 - **添加时正在直播**：只回复“当前正在直播”，抑制当前群的当前场次；下次真正开播再推。
 - **去重**：用 B 站返回的 `live_time` 作为场次 ID；同一场每个群只推一次，服务重启后也不会重复。
@@ -327,12 +349,16 @@ PIG_MEME_COOLDOWN=5
 
 ## 猪结婚（v0.9.0 后增量）
 
-群里发 **`/waifu`** 或 **`/每天日尊挑战`**，机器人把发送者头像和随机选中的群友头像
+群里发 **`/waifu`** 或 **`/每天日尊挑战`**，机器人把发送者头像和选中的群友头像
 拼进「猪结婚」模板，以引用回复的形式发回，并附带文字「你今天的老婆是 xxx」。
 
+- **固定配对优先**：`WAIFU_FIXED_PAIRS` 里的两个人直接返回对方，不参与随机。
 - **每天每群形成互不重叠的配对**：A 选中 B 后，A/B 都被锁定；B 再发直接返回 A，
   其他人不能选 A/B。
 - A、B 共享同一张配对图（A 左 B 右），文字按发送者换成对方群昵称。
+- **被动活跃度**：不调用群历史接口，只在消息到达时按天记录条数（不存内容/图片）；
+  固定配对用户不记录；次日首次 `/waifu` 按 `1 + 昨天条数` 加权，沉默成员保底 1；
+  没有昨天数据时降级均匀随机。
 - 群昵称优先群名片，其次 QQ 昵称，最后 QQ 号；排除机器人。
 - 配对按“日期 + 群号”存 SQLite `data/waifu.sqlite3`，跨天重置，重启不丢；只保留今天和昨天。
 - 独立功能：不依赖 `CHAT_ENABLED`/`CHAT_GROUPS`，但必须在 `FUN_GROUPS` 白名单内。
@@ -344,6 +370,11 @@ WAIFU_ENABLED=true
 WAIFU_DB_PATH=data/waifu.sqlite3
 WAIFU_TEMPLATE=assets/memes/waifu/猪结婚.jpg
 WAIFU_KEEP_DAYS=2
+WAIFU_FIXED_PAIRS=1402798763:729051373
+WAIFU_ACTIVITY_ENABLED=true
+WAIFU_ACTIVITY_DB_PATH=data/waifu_activity.sqlite3
+WAIFU_ACTIVITY_BASE_WEIGHT=1
+WAIFU_ACTIVITY_KEEP_DAYS=30
 ```
 
 完整规则、模板坐标与部署步骤见 [docs/17-猪结婚.md](docs/17-猪结婚.md)。
@@ -360,10 +391,10 @@ WAIFU_KEEP_DAYS=2
 - 图片包含发送者的群昵称；群名片为空时退回 QQ 昵称/QQ 号。
 - 预览图 1600×900，JPEG 质量阶梯压缩，目标 350 KB。
 - 与 `/waifu` 没有数据交集：独立插件、独立 SQLite `data/daily_challenge.sqlite3`。
-- 独立于聊天，但必须在 `FUN_GROUPS` 白名单内。
+- 独立于聊天；群权限看天尊模块 `CHALLENGE_GROUPS`（为空回退 `FUN_GROUPS`）。
 
 ```dotenv
-FUN_GROUPS=1071781482,1130331921
+CHALLENGE_GROUPS=1071781482,1130331921
 DAILY_CHALLENGE_ENABLED=true
 DAILY_CHALLENGE_DB_PATH=data/daily_challenge.sqlite3
 DAILY_CHALLENGE_IMAGE_MAX_KB=350
@@ -444,7 +475,8 @@ DeltaForceQQbot/
 | [docs/18-每日天尊挑战.md](docs/18-每日天尊挑战.md) | **每日天尊挑战**：图库命名、三栏 HTML、Playwright 截图压缩、缓存与白名单 |
 | [docs/19-当前交接文档.md](docs/19-当前交接文档.md) | **当前交接文档**：全部功能、实现机制、架构、配置、存储、部署与已知问题 |
 | [docs/19.1-直播订阅按群订阅.md](docs/19.1-直播订阅按群订阅.md) | **19.1 增量变更**：直播按群订阅、群管理员权限、订阅清理、旧表迁移与帮助文案修复 |
-| [docs/20-本次任务交接总结.md](docs/20-本次任务交接总结.md) | **本次任务收尾总结**：交付清单、整体架构、当前功能全景、后续规划与接手步骤 |
+| [docs/20-本次任务交接总结.md](docs/20-本次任务交接总结.md) | **上一轮任务总结**：固定配对、模块拆分、被动活跃度与整体架构 |
+| [docs/21-本次任务交接总结.md](docs/21-本次任务交接总结.md) | **本轮最终交接**：固定配对、模块拆分、被动活跃度、生产状态、SSH 说明与后续规划 |
 
 ## 开发流程约定
 

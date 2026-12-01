@@ -61,7 +61,7 @@ def test_command_rule_requires_whitelist(plugin, monkeypatch) -> None:
     monkeypatch.setattr(
         plugin.module,
         "get_runtime",
-        lambda: SimpleNamespace(settings=SimpleNamespace(fun_group_set={30000})),
+        lambda: SimpleNamespace(settings=SimpleNamespace(challenge_group_set={30000})),
     )
     rule = plugin.module._is_daily_challenge_command
 
@@ -120,7 +120,7 @@ class FakeService:
 
 def make_runtime(service: FakeService | None):
     return SimpleNamespace(
-        settings=SimpleNamespace(fun_group_set={30000}),
+        settings=SimpleNamespace(challenge_group_set={30000}),
         daily_challenge=service,
     )
 

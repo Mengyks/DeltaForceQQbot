@@ -21,7 +21,7 @@ from tests.support import PROJECT_ROOT
 PLUGIN_PATH = PROJECT_ROOT / "plugins" / "crafting.py"
 
 
-def make_event(text: str) -> GroupMessageEvent:
+def make_event(text: str, *, group_id: int = 30000) -> GroupMessageEvent:
     return GroupMessageEvent(
         time=0,
         self_id=10000,
@@ -34,7 +34,7 @@ def make_event(text: str) -> GroupMessageEvent:
         raw_message=text,
         font=0,
         sender={},
-        group_id=30000,
+        group_id=group_id,
     )
 
 
@@ -68,7 +68,14 @@ def test_matcher_priority(plugin) -> None:
     assert plugin.module.crafting_matcher.block is True
 
 
-def test_command_rule(plugin) -> None:
+def test_command_rule(plugin, monkeypatch) -> None:
+    monkeypatch.setattr(
+        plugin.module,
+        "get_runtime",
+        lambda: SimpleNamespace(
+            settings=SimpleNamespace(utility_group_set={30000})
+        ),
+    )
     rule = plugin.module._is_crafting_command
 
     assert rule(make_event("/制造利润")) is True
@@ -77,6 +84,7 @@ def test_command_rule(plugin) -> None:
     assert rule(make_event("制造利润")) is False
     assert rule(make_event("/制造利润 多余")) is True
     assert rule(make_event("/卡战备 巴克什 绝密")) is False
+    assert rule(make_event("/制造利润", group_id=30001)) is False
 
 
 class StopCommand(Exception):

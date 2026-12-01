@@ -8,15 +8,17 @@ from __future__ import annotations
 
 import base64
 import logging
+import time
 
 from nonebot import on_message
 from nonebot.adapters.onebot.v11 import Bot, GroupMessageEvent, Message, MessageSegment
+from nonebot.message import event_preprocessor
 from nonebot.rule import Rule
 
 from deltaforce_bot.models.waifu import WaifuMember
 from deltaforce_bot.render.waifu_card import WaifuRenderError
 from deltaforce_bot.runtime import get_runtime
-from deltaforce_bot.services.text import WAIFU_COMMAND_PATTERN
+from deltaforce_bot.services.text import WAIFU_COMMAND_PATTERN, is_known_command
 from deltaforce_bot.services.waifu import (
     WaifuAvatarDownloadError,
     WaifuError,
@@ -40,6 +42,41 @@ def _is_waifu_command(event: GroupMessageEvent) -> bool:
 
 
 waifu_matcher = on_message(rule=Rule(_is_waifu_command), priority=10, block=True)
+
+
+@event_preprocessor
+async def record_waifu_activity(event: GroupMessageEvent) -> None:
+    """被动记录娱乐模块群的消息条数；不保存任何内容。"""
+    if not isinstance(event, GroupMessageEvent):
+        return
+    try:
+        runtime = get_runtime()
+        activity = getattr(runtime, "waifu_activity", None)
+        if activity is None:
+            return
+        settings = runtime.settings
+        if event.group_id not in settings.fun_group_set:
+            return
+        if str(event.user_id) == str(event.self_id):
+            return
+        if str(event.user_id) in settings.chat_ignore_qq_set:
+            return
+        text = (event.get_plaintext() or "").strip()
+        if is_known_command(text):
+            return
+        await activity.record_message(
+            group_id=event.group_id,
+            user_id=event.user_id,
+            timestamp=float(event.time or time.time()),
+        )
+    except Exception as exc:  # noqa: BLE001  记录失败不能影响消息处理
+        logger.warning(
+            "猪结婚活跃度记录失败：group=%s user=%s %s: %s",
+            getattr(event, "group_id", "-"),
+            getattr(event, "user_id", "-"),
+            exc.__class__.__name__,
+            exc,
+        )
 
 
 def _name_of(event: GroupMessageEvent) -> str:
@@ -129,12 +166,26 @@ async def handle_waifu(bot: Bot, event: GroupMessageEvent) -> None:
         ignore_ids=settings.chat_ignore_qq_set,
     )
 
+    activity_counts = None
+    activity = getattr(runtime, "waifu_activity", None)
+    if activity is not None:
+        try:
+            activity_counts = await activity.counts_for(event.group_id)
+        except Exception as exc:  # noqa: BLE001  读取失败时降级均匀随机
+            logger.warning(
+                "猪结婚活跃度读取失败，使用均匀随机：group=%s %s: %s",
+                event.group_id,
+                exc.__class__.__name__,
+                exc,
+            )
+
     try:
         result = await service.handle(
             group_id=event.group_id,
             sender_id=event.user_id,
             sender_name=_name_of(event),
             members=members,
+            activity_counts=activity_counts,
         )
     except WaifuNoCandidates:
         await waifu_matcher.finish("群里没有其他群友可选～")

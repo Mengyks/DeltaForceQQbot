@@ -101,11 +101,11 @@ async def handle_live_command(event: GroupMessageEvent) -> None:
     if service is None:
         await live_matcher.finish("直播订阅功能未启用。")
 
-    groups = getattr(runtime.settings, "chat_group_set", set())
+    groups = getattr(runtime.settings, "fun_group_set", set())
     if not groups:
-        await live_matcher.finish("直播订阅未配置推送群（CHAT_GROUPS 为空）。")
+        await live_matcher.finish("直播订阅未配置开放群（FUN_GROUPS 为空）。")
     if event.group_id not in groups:
-        await live_matcher.finish("本群未配置直播订阅。")
+        await live_matcher.finish("本群未开放直播订阅（FUN_GROUPS）。")
 
     parsed = parse_live_command(event.get_plaintext() or "")
     if parsed is None or parsed.action == "help":

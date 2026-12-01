@@ -57,6 +57,26 @@ def members(*pairs) -> list[WaifuMember]:
     return [WaifuMember(user_id, name, robot) for user_id, name, robot in pairs]
 
 
+class SpyRng:
+    """记录加权抽样时的权重；按固定下标取候选。"""
+
+    def __init__(self, pick: int = 0) -> None:
+        self.pick = pick
+        self.weight_calls: list[list[int]] = []
+        self.shuffle_calls = 0
+
+    def choices(self, population, weights, k=1):
+        self.weight_calls.append(list(weights))
+        index = self.pick
+        if index < 0:
+            index += len(population)
+        index = min(max(index, 0), len(population) - 1)
+        return [population[index]]
+
+    def shuffle(self, sequence) -> None:
+        self.shuffle_calls += 1
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> WaifuStore:
     instance = WaifuStore(tmp_path / "waifu.sqlite3")
@@ -69,8 +89,10 @@ def make_service(
     avatar: FakeAvatarClient | None = None,
     *,
     max_attempts: int = 3,
+    activity_base_weight: int = 1,
     today: list[str] | None = None,
     seed: int = 0,
+    rng=None,
 ) -> WaifuService:
     template = Image.new("RGB", TEMPLATE_SIZE, (255, 255, 255))
     return WaifuService(
@@ -78,8 +100,9 @@ def make_service(
         avatar or FakeAvatarClient(),
         template,
         max_attempts=max_attempts,
+        activity_base_weight=activity_base_weight,
         today_fn=(lambda: (today or [DAY])[0]),
-        rng=random.Random(seed),
+        rng=rng if rng is not None else random.Random(seed),
     )
 
 
@@ -273,3 +296,241 @@ async def test_unavailable_without_template(store: WaifuStore) -> None:
         await service.handle(
             group_id=GROUP, sender_id=1, sender_name="A", members=[]
         )
+
+
+def test_weighted_order_uses_base_plus_counts(store: WaifuStore) -> None:
+    service = make_service(store, rng=SpyRng(pick=-1))
+    people = members((2, "B", False), (3, "C", False), (4, "D", False))
+
+    order = service._weighted_order(people, {2: 100, 3: 1})
+
+    assert [member.user_id for member in order] == [4, 3, 2]
+    assert service._rng.weight_calls[0] == [101, 2, 1]
+
+
+def test_weighted_order_without_counts_shuffles(store: WaifuStore) -> None:
+    spy = SpyRng()
+    service = make_service(store, rng=spy)
+    people = members((2, "B", False), (3, "C", False), (4, "D", False))
+
+    order = service._weighted_order(people, None)
+
+    assert {member.user_id for member in order} == {2, 3, 4}
+    assert spy.weight_calls == []
+    assert spy.shuffle_calls == 1
+
+
+def test_weighted_order_all_zero_falls_back_to_shuffle(store: WaifuStore) -> None:
+    spy = SpyRng()
+    service = make_service(store, rng=spy, activity_base_weight=0)
+    people = members((2, "B", False), (3, "C", False), (4, "D", False))
+
+    order = service._weighted_order(people, {2: 0, 3: 0, 4: 0})
+
+    assert {member.user_id for member in order} == {2, 3, 4}
+    assert spy.weight_calls == []
+    assert spy.shuffle_calls == 1
+
+
+def test_silent_member_keeps_base_weight(store: WaifuStore) -> None:
+    spy = SpyRng(pick=1)
+    service = make_service(store, rng=spy)
+    people = members((2, "沉默", False), (3, "活跃", False))
+
+    order = service._weighted_order(people, {3: 5})
+
+    assert [member.user_id for member in order] == [3, 2]
+    assert spy.weight_calls[0] == [1, 6]
+
+
+def test_fixed_user_counts_are_not_in_candidate_weights(store: WaifuStore) -> None:
+    spy = SpyRng()
+    service = make_service(store, rng=spy)
+    people = members((2, "B", False), (3, "C", False))
+
+    order = service._weighted_order(people, {100: 9999, 2: 1})
+
+    assert {member.user_id for member in order} == {2, 3}
+    assert spy.weight_calls[0] == [2, 1]
+
+
+async def test_fixed_sender_returns_bound_partner_without_random(
+    store: WaifuStore,
+) -> None:
+    store.add_fixed_pair(100, 200)
+    avatar = FakeAvatarClient()
+    service = make_service(store, avatar)
+    people = members(
+        (100, "A", False),
+        (200, "B", False),
+        (2, "C", False),
+        (3, "D", False),
+    )
+
+    result = await service.handle(
+        group_id=GROUP,
+        sender_id=100,
+        sender_name="A",
+        members=people,
+    )
+
+    assert result.partner_id == 200
+    assert result.partner_name == "B"
+    assert avatar.calls == [100, 200]
+    assert store.pair_count(DAY, GROUP) == 0
+    cached = store.get_fixed_result(DAY, GROUP, 100)
+    assert cached is not None and cached.partner_id == 200
+
+    avatar.calls.clear()
+    again = await service.handle(
+        group_id=GROUP,
+        sender_id=100,
+        sender_name="A",
+        members=people,
+    )
+    assert again.partner_id == 200
+    assert avatar.calls == []
+
+
+async def test_fixed_partner_side_has_separate_image_cache(
+    store: WaifuStore,
+) -> None:
+    store.add_fixed_pair(100, 200)
+    avatar = FakeAvatarClient()
+    service = make_service(store, avatar)
+    people = members((100, "A", False), (200, "B", False), (2, "C", False))
+
+    first = await service.handle(
+        group_id=GROUP, sender_id=100, sender_name="A", members=people
+    )
+    avatar.calls.clear()
+    second = await service.handle(
+        group_id=GROUP, sender_id=200, sender_name="B", members=people
+    )
+
+    assert second.partner_id == 100
+    assert second.partner_name == "A"
+    assert second.image != first.image
+    assert avatar.calls == [200, 100]
+    assert store.pair_count(DAY, GROUP) == 0
+
+    avatar.calls.clear()
+    third = await service.handle(
+        group_id=GROUP, sender_id=200, sender_name="B", members=people
+    )
+    assert third == second
+    assert avatar.calls == []
+
+
+async def test_fixed_sender_removes_old_random_pair(store: WaifuStore) -> None:
+    store.create_pair(DAY, GROUP, 100, "A", 2, "C", b"old")
+    store.add_fixed_pair(100, 200)
+    service = make_service(store)
+    people = members((100, "A", False), (200, "B", False), (2, "C", False))
+
+    result = await service.handle(
+        group_id=GROUP, sender_id=100, sender_name="A", members=people
+    )
+
+    assert result.partner_id == 200
+    assert store.pair_count(DAY, GROUP) == 0
+    assert store.get_partner(DAY, GROUP, 2) is None
+
+
+async def test_non_fixed_sender_with_fixed_partner_repairs(
+    store: WaifuStore,
+) -> None:
+    store.create_pair(DAY, GROUP, 3, "C", 100, "A", b"old")
+    store.add_fixed_pair(100, 200)
+    service = make_service(store)
+    people = members(
+        (3, "C", False),
+        (100, "A", False),
+        (200, "B", False),
+        (4, "D", False),
+    )
+
+    result = await service.handle(
+        group_id=GROUP, sender_id=3, sender_name="C", members=people
+    )
+
+    assert result.partner_id == 4
+    assert store.paired_users(DAY, GROUP) == {3, 4}
+    assert store.get_partner(DAY, GROUP, 100) is None
+
+
+async def test_fixed_users_are_excluded_from_random_candidates(
+    store: WaifuStore,
+) -> None:
+    store.add_fixed_pair(100, 200)
+    service = make_service(store)
+    people = members(
+        (3, "C", False),
+        (100, "A", False),
+        (200, "B", False),
+        (4, "D", False),
+    )
+
+    result = await service.handle(
+        group_id=GROUP,
+        sender_id=3,
+        sender_name="C",
+        members=people,
+    )
+
+    assert result.partner_id == 4
+
+
+async def test_fixed_partner_not_in_group_uses_qq_name(store: WaifuStore) -> None:
+    store.add_fixed_pair(100, 200)
+    service = make_service(store)
+    people = members((100, "A", False), (2, "C", False))
+
+    result = await service.handle(
+        group_id=GROUP, sender_id=100, sender_name="A", members=people
+    )
+
+    assert result.partner_id == 200
+    assert result.partner_name == "200"
+
+
+async def test_fixed_partner_avatar_failure_does_not_fall_back(
+    store: WaifuStore,
+) -> None:
+    store.add_fixed_pair(100, 200)
+    avatar = FakeAvatarClient(fail_ids={200})
+    service = make_service(store, avatar)
+    people = members((100, "A", False), (200, "B", False), (2, "C", False))
+
+    with pytest.raises(WaifuAvatarDownloadError):
+        await service.handle(
+            group_id=GROUP, sender_id=100, sender_name="A", members=people
+        )
+
+    assert store.pair_count(DAY, GROUP) == 0
+    assert store.get_fixed_result(DAY, GROUP, 100) is None
+
+
+async def test_fixed_result_partner_mismatch_recomputes(store: WaifuStore) -> None:
+    store.add_fixed_pair(100, 200)
+    store.save_fixed_result(DAY, GROUP, 100, 999, "Old", b"old")
+    service = make_service(store)
+    people = members((100, "A", False), (200, "B", False), (2, "C", False))
+
+    result = await service.handle(
+        group_id=GROUP, sender_id=100, sender_name="A", members=people
+    )
+
+    assert result.partner_id == 200
+    cached = store.get_fixed_result(DAY, GROUP, 100)
+    assert cached is not None and cached.partner_id == 200
+
+
+def test_waifu_fixed_pair_parser() -> None:
+    from deltaforce_bot.config import Settings
+
+    settings = Settings(
+        waifu_fixed_pairs="1:2, 2:1, 3-4, 5:5, bad, 6:7:8"
+    )
+
+    assert settings.waifu_fixed_pair_list == [(1, 2), (3, 4)]

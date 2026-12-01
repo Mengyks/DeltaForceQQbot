@@ -26,7 +26,13 @@ logger = logging.getLogger(__name__)
 def _is_crafting_command(event: GroupMessageEvent) -> bool:
     if not isinstance(event, GroupMessageEvent):
         return False
-    return bool(CRAFTING_COMMAND_PATTERN.match((event.get_plaintext() or "").strip()))
+    if not CRAFTING_COMMAND_PATTERN.match((event.get_plaintext() or "").strip()):
+        return False
+    try:
+        settings = get_runtime().settings
+    except Exception:  # noqa: BLE001  运行时未初始化时不触发
+        return False
+    return event.group_id in settings.utility_group_set
 
 
 crafting_matcher = on_message(rule=Rule(_is_crafting_command), priority=10, block=True)

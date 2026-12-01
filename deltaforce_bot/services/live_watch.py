@@ -94,8 +94,8 @@ class LiveWatchService:
 
     @property
     def allowed_groups(self) -> set[int]:
-        """直播命令和推送只处理 CHAT_GROUPS 内的群。"""
-        return set(getattr(self._settings, "chat_group_set", set()))
+        """直播命令和推送只处理娱乐模块（FUN_GROUPS）内的群。"""
+        return set(getattr(self._settings, "fun_group_set", set()))
 
     # ---------- 订阅管理（按群） ----------
     async def add(self, raw_uid: str, *, group_id: int, user_id: int = 0) -> LiveAddResult:
